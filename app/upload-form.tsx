@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { LEVELS, ROLES } from "@/lib/roles";
 
 export default function UploadForm({ needsCode }: { needsCode: boolean }) {
   const router = useRouter();
@@ -34,11 +35,14 @@ export default function UploadForm({ needsCode }: { needsCode: boolean }) {
       <label htmlFor="resume">Resume (PDF, up to 2 MB and 4 pages)</label>
       <input id="resume" name="resume" type="file" accept="application/pdf" required />
 
+      <label htmlFor="role">Role you are preparing for</label>
+      <select id="role" name="role" defaultValue="SDE">
+        {Object.entries(ROLES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+
       <label htmlFor="level">Level</label>
-      <select id="level" name="level" defaultValue="SDE1">
-        <option value="STUDENT">Student</option>
-        <option value="SDE1">SDE1</option>
-        <option value="SDE2">SDE2</option>
+      <select id="level" name="level" defaultValue="L1">
+        {Object.entries(LEVELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
 
       {needsCode && (

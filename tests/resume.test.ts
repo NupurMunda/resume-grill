@@ -3,6 +3,7 @@ import { checkAccessCode, errorResponse } from "@/lib/http";
 import { LlmRateLimitError } from "@/lib/llm";
 import { groundProfile, type Profile } from "@/lib/profile";
 import { parseResume } from "@/lib/resume";
+import { isLevel, isRole, START_DIFFICULTY } from "@/lib/roles";
 import { makePdf, SAMPLE_RESUME } from "./make-pdf";
 
 const profile: Profile = {
@@ -39,6 +40,15 @@ describe("parseResume", () => {
     const llm = mockLlm(profile);
     await expect(parseResume(bytes, llm, "s")).rejects.toThrow(message);
     expect(llm).not.toHaveBeenCalled();
+  });
+});
+
+describe("roles and levels", () => {
+  it("accepts AI roles and interns, and nothing unknown", () => {
+    expect(["SDE", "AI_ENGINEER", "GENAI_ENGINEER", "MLOPS_ENGINEER"].every(isRole)).toBe(true);
+    expect(isLevel("INTERN")).toBe(true);
+    for (const bad of ["CEO", "toString", null]) expect(isRole(bad) || isLevel(bad)).toBe(false);
+    expect(START_DIFFICULTY.INTERN).toBe(1);
   });
 });
 

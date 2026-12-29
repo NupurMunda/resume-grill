@@ -4,11 +4,10 @@ import { checkAccessCode, errorResponse } from "@/lib/http";
 import { completeJson } from "@/lib/llm";
 import { MAX_PDF_BYTES } from "@/lib/pdf";
 import { parseResume } from "@/lib/resume";
+import { isLevel, isRole } from "@/lib/roles";
 import { deleteExpiredSessions, expiryFrom, newSessionId } from "@/lib/sessions";
 
 export const maxDuration = 60;
-
-const LEVELS = ["STUDENT", "SDE1", "SDE2"] as const;
 
 export async function POST(request: Request) {
   try {
@@ -19,8 +18,10 @@ export async function POST(request: Request) {
     checkAccessCode(String(form.get("accessCode") ?? ""));
     if (form.get("consent") !== "yes") throw new UserError("Please accept resume processing to continue.");
 
-    const level = LEVELS.find((l) => l === form.get("level"));
-    if (!level) throw new UserError("Please choose your level.");
+    const role = form.get("role");
+    if (!isRole(role)) throw new UserError("Please choose your role.");
+    const level = form.get("level");
+    if (!isLevel(level)) throw new UserError("Please choose your level.");
     const file = form.get("resume");
     if (!(file instanceof File) || file.size === 0) throw new UserError("Please choose your resume PDF.");
 
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
       data: {
         id,
         level,
+        role,
         profileJson: profile,
         retainConsent: form.get("retain") === "yes",
         expiresAt: expiryFrom(new Date()),

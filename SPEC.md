@@ -12,7 +12,11 @@
 ## 1. Goal
 A candidate uploads a resume, does a 20-minute text interview about it, and gets a report: where they are weak and how to improve.
 
-**Users:** SDE 1-2 candidates (and students) preparing for resume / project deep-dive rounds.
+**Users:** interns, students and level 1-2 candidates preparing for resume / project deep-dive rounds, in software development and AI roles.
+
+**Roles:** SDE, AI Engineer, GenAI / LLM Engineer, Machine Learning Engineer, NLP Engineer, Computer Vision Engineer, MLOps Engineer, Data Scientist, AI Research Engineer.
+
+**Levels:** Intern, Student, Level 1 (SDE1 or equivalent), Level 2 (SDE2 or equivalent).
 
 **Success for V1:** 20 testers, 70% finish the interview, and model scores are within 1 point of my own on at least 85% of 30 hand-scored answers.
 
@@ -28,7 +32,7 @@ A candidate uploads a resume, does a 20-minute text interview about it, and gets
 3. At the slot, open the link and give consent (two separate checkboxes, both unchecked):
    - **Required:** processing of the resume. The text says redacted resume text and answers are processed by Groq in the US, and that users must be 18 or older.
    - **Optional:** retention of anonymised answers and scores (section 10.2). Declining changes nothing else.
-4. Upload PDF (max 2 MB, 4 pages) and choose level: Student, SDE1, SDE2.
+4. Upload PDF (max 2 MB, 4 pages) and choose a role and a level (section 1).
 5. Review screen: extracted skills and projects. User can edit or remove items.
 6. Interview: one question at a time, 20-minute timer or 12 questions, whichever comes first. Buttons: Skip, I don't know, End interview.
 7. Report page. If retention was accepted, it shows a withdrawal code.
@@ -99,7 +103,7 @@ Question types:
 - **Claim check:** how was the number measured, what was your part
 
 ## 7. Adaptive engine (plain code, not the LLM)
-Difficulty levels 1-5. Start: Student 1, SDE1 2, SDE2 3.
+Difficulty levels 1-5. Start: Intern 1, Student 1, Level 1 2, Level 2 3.
 
 | Score of last answer | Action |
 |---|---|
@@ -120,7 +124,7 @@ This lives in `lib/engine.ts` as pure functions with unit tests.
 Prompts live in `/prompts` as versioned files.
 
 **8.1 Question generator**
-Input: topic, resume evidence, difficulty, question type, last answer, gap, questions already asked.
+Input: role, level, topic, resume evidence, difficulty, question type, last answer, gap, questions already asked.
 Output: `{"question": "", "expected_points": ["", ""]}`
 Rules: one question, under 60 words, grounded in the resume, sounds like a human interviewer, no hints, no praise.
 
@@ -134,7 +138,7 @@ Rubric:
 - 4: correct, specific, explains trade-offs
 - 5: deep, with real examples, edge cases and own contribution
 
-Judge content, not English fluency or answer length.
+Judge content, not English fluency or answer length. Judge against what the role and level call for.
 
 **8.3 Report writer**
 Input: a compact summary of all turns (topic, score, covered, missed), not full answers, to fit the token limit. Numbers are calculated in code, not by the LLM. Per-question text comes from the saved scorer output. Better answers for skipped questions are written here.
@@ -159,12 +163,12 @@ Input: a compact summary of all turns (topic, score, covered, missed), not full 
 - Resources **only** from `data/resources.json` (`skill, level, title, url`). If none matches, show what to search for. Never generate URLs. I will fill this file.
 
 ## 10. Data model
-- `Session(id, bookingId, level, profileJson, plan, status, retainConsent, createdAt, expiresAt)`
+- `Session(id, bookingId, role, level, profileJson, plan, status, retainConsent, createdAt, expiresAt)`
 - `Turn(id, sessionId, topic, difficulty, question, expectedPoints, answer, score, feedbackJson, createdAt)`
 - `Report(sessionId, json, createdAt)`
 - `LlmLog(sessionId?, purpose, model, inputTokens, outputTokens, latencyMs)` (no content)
 - `Booking(id, tokenHash, day, slotStart?, status, ipHash?, createdAt)`: status covers booked, waitlisted, used, cancelled, released, blocked. `ipHash` is a salted hash, never the IP, and is cleared once the day passes.
-- `Retained(id, withdrawCodeHash, level, turnsJson, createdAt)`: no link to the session
+- `Retained(id, withdrawCodeHash, role, level, turnsJson, createdAt)`: no link to the session
 - `DailyStats(day, started, finished)`: anonymous counts for the completion rate
 
 ### 10.1 Deletion
@@ -172,7 +176,7 @@ Anonymous sessions with unguessable IDs. Auto-delete after 7 days. "Delete my da
 
 ### 10.2 Retention consent
 - **Without consent**, nothing from the session survives the 7 days except token and daily counts.
-- **With consent**, at auto-deletion the app copies to `Retained`: level, and for each turn the question, expected points, difficulty, answer and score. Never the resume, profile, report or IP.
+- **With consent**, at auto-deletion the app copies to `Retained`: role, level, and for each turn the question, expected points, difficulty, answer and score. Never the resume, profile, report or IP.
 - Questions are kept because an answer and score mean nothing without them.
 - Anonymising: redact contacts, and replace project, company and personal names with placeholders. This is best effort, so I check each record by hand before using it.
 - **Withdrawal:** before day 7, from the private link. After that, with the withdrawal code on a withdraw page. Either removes the data. A lost code can't be recovered, and the consent text says so.
@@ -189,7 +193,7 @@ Anonymous sessions with unguessable IDs. Auto-delete after 7 days. "Delete my da
 - **Never use Groq quota during booked slots.** Before a Groq run, the script checks the deployed bookings and refuses if any slot is booked in the last or next 24 hours, or if it can't check. It then blocks free slots for the next 24 hours, so later bookings get a full quota. Runs are paced to the rate limits. Once booking is live, dev calls follow the same rule.
 - It prints within-1 agreement, exact agreement and a score-by-score table
 - Run it on every candidate scoring model (`gpt-oss-120b`, `gpt-oss-20b`, `qwen/qwen3.8-27b`) to confirm the choice
-- Include plenty of 1s and 5s among the 30, and keep some answers out of prompt tuning
+- Include plenty of 1s and 5s among the 30, cover both SDE and AI roles, and keep some answers out of prompt tuning
 
 ## 12. Milestones
 1. Setup, database, consent, upload, redaction, parsing, review screen, first Vercel deploy

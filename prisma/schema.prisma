@@ -8,9 +8,10 @@ datasource db {
 }
 
 enum Level {
+  INTERN
   STUDENT
-  SDE1
-  SDE2
+  L1
+  L2
 }
 
 enum SessionStatus {
@@ -21,6 +22,7 @@ enum SessionStatus {
 model Session {
   id            String        @id
   level         Level
+  role          String        @default("SDE") // a key of ROLES in lib/roles.ts
   profileJson   Json
   plan          Json?
   status        SessionStatus @default(REVIEW)
