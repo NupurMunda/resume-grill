@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { Profile } from "@/lib/profile";
@@ -123,7 +124,7 @@ export default function Review({ id, initial, saved }: { id: string; initial: Pr
       )}
 
       {error && <p className="error" role="alert">{error}</p>}
-      {status === "saved" && <p role="status"><strong>Saved.</strong> The interview arrives in the next milestone.</p>}
+      {status === "saved" && <p role="status"><strong>Saved.</strong> <Link href={`/s/${id}/interview`}>Go to the interview →</Link></p>}
       <div className="actions">
         <button type="button" onClick={save} disabled={status === "busy"}>{status === "busy" ? "Saving…" : "Looks right"}</button>
         <button type="button" className="danger" onClick={deleteData}>Delete my data</button>

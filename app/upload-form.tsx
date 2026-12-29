@@ -55,8 +55,9 @@ export default function UploadForm({ needsCode }: { needsCode: boolean }) {
       <label className="check">
         <input type="checkbox" name="consent" value="yes" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
         <span>
-          Required: I am 18 or older, and I agree that my resume text (with contact details removed) and my answers are
-          processed by Groq, an AI provider, in the US.
+          Required: I am 18 or older, and I agree that my resume text (with contact details removed), my answers and my
+          voice recordings are processed by Groq, an AI provider, in the US. This app does not store recordings. You can also
+          type every answer.
         </span>
       </label>
       <label className="check">

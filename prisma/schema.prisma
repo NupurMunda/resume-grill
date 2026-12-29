@@ -17,6 +17,8 @@ enum Level {
 enum SessionStatus {
   REVIEW
   READY
+  INTERVIEW
+  DONE
 }
 
 model Session {
@@ -29,8 +31,41 @@ model Session {
   retainConsent Boolean       @default(false)
   createdAt     DateTime      @default(now())
   expiresAt     DateTime
+  startedAt     DateTime?
+  pausedMs      Int           @default(0) // time spent waiting on the app, not counted by the timer
+  waitFrom      DateTime? // set while the user is waiting out a rate limit
+  waitUntil     DateTime?
+  endReason     String? // completed | time | ended_early
+  turns         Turn[]
+  report        Report?
 
   @@index([expiresAt])
+}
+
+model Turn {
+  sessionId      String
+  number         Int
+  session        Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  topicIndex     Int
+  topic          String
+  questionType   String
+  difficulty     Int
+  question       String
+  expectedPoints Json
+  answer         String?
+  answerKind     String? // voice | typed | skip | idk
+  score          Int?
+  feedbackJson   Json?
+  createdAt      DateTime @default(now())
+
+  @@id([sessionId, number])
+}
+
+model Report {
+  sessionId String   @id
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  json      Json
+  createdAt DateTime @default(now())
 }
 
 // Token counts only, never content. sessionId is cleared when the session is deleted.

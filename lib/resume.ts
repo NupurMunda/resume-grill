@@ -28,6 +28,7 @@ export async function parseResume(
       schema: profileSchema,
       maxTokens: 3500,
       sessionId,
+      input: { resumeText: redactedText },
     }),
     redactedText,
   );

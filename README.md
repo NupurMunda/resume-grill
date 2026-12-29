@@ -2,7 +2,14 @@
 
 A candidate uploads a resume, does a 20-minute text interview about it, and gets a report. See [SPEC.md](SPEC.md).
 
-**Status:** milestone 1 of 5 (consent, upload, redaction, parsing, review screen).
+**Status:** milestone 2 (voice interview) plus a first version of the report, tried only in test mode.
+
+## Test mode
+
+`MOCK_LLM=1` replaces every model and transcription call with scripted replies, so nothing is sent to Groq and no key is
+needed. Vercel **preview** deployments use it by default; set `MOCK_LLM=0` there to use the real model. In test mode the
+resume is still read and redacted, but the skills are matched from a fixed list and the projects are made up. A
+recording is uploaded, discarded and replaced with a fixed transcript; you can play it back on your own device.
 
 ## Deploy on Vercel (works from a phone)
 

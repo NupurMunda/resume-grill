@@ -27,3 +27,14 @@ button.secondary { background: transparent; color: var(--accent); }
 button.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
+.banner { border: 1px dashed var(--accent); border-radius: .5rem; padding: .5rem .75rem; font-size: .85rem; }
+.status { display: flex; justify-content: space-between; gap: 1rem; }
+h1.question { font-size: 1.25rem; }
+.mic { margin: 1.25rem 0 .5rem; }
+button.record { width: 100%; min-height: 3.5rem; }
+button.record.on { background: var(--danger); border-color: var(--danger); }
+audio { width: 100%; }
+.overall strong { font-size: 2.5rem; }
+a { color: var(--accent); }
+summary { cursor: pointer; }
+.mic .card { margin-top: .75rem; }

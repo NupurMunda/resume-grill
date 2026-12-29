@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { UserError } from "./errors";
 import { LlmOutputError, LlmRateLimitError } from "./llm";
+import { isMock } from "./mock";
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
@@ -9,7 +10,7 @@ export function checkAccessCode(given: string, env: Record<string, string | unde
   const expected = env.ACCESS_CODE;
   if (!expected) {
     // Fail closed on a public deployment that forgot to set it.
-    if (env.VERCEL) throw new UserError("Uploads are switched off until an access code is configured.", 503);
+    if (env.VERCEL && !isMock(env)) throw new UserError("Uploads are switched off until an access code is configured.", 503);
     return;
   }
   if (!timingSafeEqual(digest(given), digest(expected))) throw new UserError("That access code isn't right.", 403);

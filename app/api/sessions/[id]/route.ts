@@ -12,7 +12,11 @@ const MAX_PROFILE_BYTES = 30_000;
 export async function PUT(request: Request, { params }: Context) {
   try {
     const { id } = await params;
-    if (!(await findSession(id))) throw new UserError("This session no longer exists.", 404);
+    const session = await findSession(id);
+    if (!session) throw new UserError("This session no longer exists.", 404);
+    if (session.status !== "REVIEW" && session.status !== "READY") {
+      throw new UserError("Your interview has started, so these details can't change.", 409);
+    }
 
     const body = await request.text();
     if (body.length > MAX_PROFILE_BYTES) throw new UserError("That's too much text. Please shorten some items.", 413);

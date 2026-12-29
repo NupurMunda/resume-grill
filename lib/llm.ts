@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
+import { isMock, mockReply } from "./mock";
 
 /** The only place that talks to a model. Works with any OpenAI-compatible API. */
 
@@ -13,6 +14,8 @@ export type JsonRequest<T> = {
   schema: z.ZodType<T>;
   maxTokens: number;
   sessionId?: string;
+  /** The same facts as `user`, structured. Only MOCK_LLM mode reads it. */
+  input?: unknown;
 };
 
 export type LlmUsage = {
@@ -31,6 +34,8 @@ export class LlmRateLimitError extends Error {
 }
 
 export class LlmOutputError extends Error {}
+
+export const rateLimitFrom = (error: unknown) => new LlmRateLimitError(retryAfter(error));
 
 export type LlmDeps = {
   create: (body: OpenAI.ChatCompletionCreateParamsNonStreaming) => Promise<OpenAI.ChatCompletion>;
@@ -137,14 +142,19 @@ export async function completeJsonWith<T>(deps: LlmDeps, request: JsonRequest<T>
   }
 }
 
-export async function completeJson<T>(request: JsonRequest<T>): Promise<T> {
-  const env = process.env;
-  const client = new OpenAI({
-    baseURL: required(env, "LLM_BASE_URL"),
-    apiKey: required(env, "LLM_API_KEY"),
+export function llmClient(): OpenAI {
+  if (isMock()) throw new Error("MOCK_LLM mode must not call a model");
+  return new OpenAI({
+    baseURL: required(process.env, "LLM_BASE_URL"),
+    apiKey: required(process.env, "LLM_API_KEY"),
     maxRetries: 0, // retries are handled above
     timeout: 45_000,
   });
+}
+
+export async function completeJson<T>(request: JsonRequest<T>): Promise<T> {
+  if (isMock()) return request.schema.parse(mockReply(request.purpose, request.input));
+  const client = llmClient();
   return completeJsonWith(
     {
       create: (body) => client.chat.completions.create(body),
@@ -153,7 +163,7 @@ export async function completeJson<T>(request: JsonRequest<T>): Promise<T> {
         await db().llmLog.create({ data: usage });
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      env,
+      env: process.env,
     },
     request,
   );
