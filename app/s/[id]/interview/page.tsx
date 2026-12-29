@@ -11,6 +11,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
   if (!session) redirect(`/s/${id}`);
   if (session.status === "REVIEW") redirect(`/s/${id}`);
   const state = await getState(deps, id);
+  // Scores, expected points and the transcript stay on the server until the report.
   if (state.status === "done") redirect(`/s/${id}/report`);
   return <Interview id={id} initial={state} mock={isMock()} />;
 }

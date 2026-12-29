@@ -34,7 +34,7 @@ A candidate uploads a resume, does a 20-minute voice interview about it (typing 
    - **Optional:** retention of anonymised answers and scores (section 10.2). Declining changes nothing else.
 4. Upload PDF (max 2 MB, 4 pages) and choose a role and a level (section 1).
 5. Review screen: extracted skills and projects. User can edit or remove items.
-6. Interview: one question at a time, 20-minute timer or 12 questions, whichever comes first. Buttons: Skip, I don't know, End interview. Voice as in section 8.4.
+6. Interview: one question at a time, 20-minute timer or 12 questions, whichever comes first. It is a hands-free voice call (section 8.4).
 7. Report page. If retention was accepted, it shows a withdrawal code.
 8. "Delete my data" removes the resume text, answers and report, including any retained copy.
 
@@ -161,15 +161,21 @@ Input: a compact summary of all turns (topic, score, covered, missed), not full 
 - Waiting time does not count against the 20-minute timer.
 - Don't start a booked interview if the remaining daily quota can't cover it. Offer another slot.
 
-**8.4 Voice**
-- A "Start interview" tap comes first, because phone browsers block audio without one.
-- Each question is read aloud with `speechSynthesis` and is always shown as text. A "Read question aloud" button repeats it. Prefer on-device voices, since questions mention resume details.
-- Tap the mic to start and tap again to stop. Recordings stop by themselves at 120 seconds.
-- The transcript appears in the answer box. The user can edit it or re-record, and nothing is scored until they submit.
-- Typing always works: if the mic is refused or unsupported, or transcription fails or is rate limited.
+**8.4 Voice call**
+- Full screen, near-black with one warm accent: the interviewer "Aria" (initial avatar, thin rings, "AI interviewer"), a slim waveform and a Speaking, Listening or Thinking label, the timer, and round controls for captions, End call and "I'm done". No question text, text box, record button or Submit. Captions are off by default. The upload, start and report screens use the same style.
+- The waveform follows the real mic level. Browsers do not expose the built-in voice's audio, so while the AI speaks it follows word boundaries, or a talking rhythm where none are reported.
+- One "Start interview" tap, then it runs itself: the AI speaks (`speechSynthesis`, on-device voices preferred), the mic opens, the candidate answers, about 3 seconds of silence ends the turn, and the AI replies.
+- A small "I'm done" button ends the turn too, for pauses and noisy rooms. A turn is at most 120 seconds.
+- "Repeat that", "skip" and "I don't know" work by voice. They count only when they are the whole utterance.
+- Before the next question the AI says a short neutral line ("Okay, got it"), chosen in code. No praise, no scores.
+- The mic is closed while the AI speaks.
+- If nothing is heard, the AI says so and keeps listening; after repeated silence or errors the call pauses with one tap to resume.
+- In test mode, `?tools=1` on the call shows testing aids; they are hidden otherwise.
+- Typing appears only if the mic is blocked or unsupported. If the browser can't speak, captions turn on.
+- Transcripts are submitted as heard, with no editing step. The full transcript is in the report.
 - The transcription `prompt` carries technology names from the profile.
-- **Audio is never stored or logged**, on the device or the server. It is held in memory only for the request. Retention consent covers the submitted text only.
-- The 20-minute timer keeps running while recording, and pauses while the app is transcribing or waiting.
+- **Audio is never stored or logged**, on the device or the server. In test mode only, the last recording is held on the device for playback. Retention consent covers the submitted text only.
+- The 20-minute timer pauses while the app is transcribing or waiting.
 
 ## 9. Report
 - Overall score and score per topic
@@ -214,7 +220,7 @@ Anonymous sessions with unguessable IDs. Auto-delete after 7 days. "Delete my da
 
 ## 12. Milestones
 1. Setup, database, consent, upload, redaction, parsing, review screen, first Vercel deploy
-2. Engine with tests, voice interview loop (read aloud, record, transcribe, edit, submit, typing fallback), scoring, 429 handling, updated consent text. Tested on Android Chrome and iPhone Safari.
+2. Engine with tests, hands-free voice call, scoring, 429 handling, updated consent text. Tested on Android Chrome and iPhone Safari.
 3. Report and resources
 4. Evals on each candidate model, booking and waitlist, limits, delete and auto-delete, retention and withdrawal, token logging
 5. Production hardening on Vercel, README with architecture diagram and measured results

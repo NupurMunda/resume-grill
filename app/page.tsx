@@ -1,4 +1,5 @@
 import { isMock } from "@/lib/mock";
+import { Avatar, Identity } from "./interviewer";
 import UploadForm from "./upload-form";
 
 export const dynamic = "force-dynamic";
@@ -6,7 +7,11 @@ export const dynamic = "force-dynamic";
 export default function Home() {
   return (
     <>
-      {isMock() && <p className="banner">Test mode: no AI is used and nothing is sent to Groq.</p>}
+      <header className="topbar"><span>Resume round</span></header>
+      <div className="hero">
+        <Avatar small />
+        <Identity />
+      </div>
       <h1>Practise your resume round</h1>
       <p>
         Upload your resume, answer questions about it in a 20-minute voice interview, and get a report on where you are weak

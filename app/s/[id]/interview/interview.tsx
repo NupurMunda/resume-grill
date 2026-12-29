@@ -1,205 +1,218 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-import type { AnswerKind, InterviewState } from "@/lib/interview";
-import { speak, stopSpeaking } from "@/app/speech";
-import { MAX_RECORD_SECONDS, useRecorder } from "@/app/use-recorder";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Mic, micSupported, speak, stopSpeaking } from "@/app/audio";
+import { Avatar, Identity } from "@/app/interviewer";
+import { CallError, runCall, type Heard, type Phase, type Ports } from "@/lib/call";
+import type { InterviewState } from "@/lib/interview";
+import Waveform from "./waveform";
 
-const MAX_CHARS = 2000;
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+const LABELS: Record<Phase, string> = { speaking: "Speaking", listening: "Listening", thinking: "Thinking" };
+const PRETEND = ["(a normal answer)", "repeat that", "skip", "I don't know"];
 
 export default function Interview({ id, initial, mock }: { id: string; initial: InterviewState; mock: boolean }) {
   const router = useRouter();
-  const [state, setState] = useState(initial);
-  const [started, setStarted] = useState(false); // needs a tap before phones will play audio
-  const [answer, setAnswer] = useState(initial.status === "question" ? initial.answer : "");
-  const [spoken, setSpoken] = useState(false);
-  const [busy, setBusy] = useState<"" | "start" | "submit" | "transcribe">("");
-  const [error, setError] = useState("");
-  const [left, setLeft] = useState(initial.status === "question" ? initial.remainingMs : 0);
-  const [playback, setPlayback] = useState<{ url: string; note: string } | null>(null);
+  const [live, setLive] = useState(false);
+  const [phase, setPhase] = useState<Phase>("thinking");
+  const [left, setLeft] = useState(initial.status === "question" ? initial.remainingMs : 20 * 60_000);
+  const [captions, setCaptions] = useState(false);
+  const [caption, setCaption] = useState("");
+  const [notice, setNotice] = useState("");
+  const [typing, setTyping] = useState(false); // only when the mic is blocked
+  const [draft, setDraft] = useState("");
+  const [recording, setRecording] = useState<{ url: string; note: string } | null>(null);
 
-  const question = state.status === "question" ? state : null;
-  const number = question?.number ?? 0;
-  const draftKey = `draft:${id}:${number}`;
+  const [tools, setTools] = useState(false); // testing aids, only with ?tools=1
+  const stage = useRef<HTMLDivElement>(null);
+  const level = useRef(0);
+  const lastWord = useRef(0);
+  const mic = useRef<Mic | null>(null);
+  const stopped = useRef(false);
+  const typed = useRef<((heard: Heard) => void) | null>(null);
+  const pretend = useRef(PRETEND[0]);
+  const wakeLock = useRef<{ release(): Promise<void> } | null>(null);
 
-  const api = useCallback(
-    async (path: string, body?: BodyInit) => {
-      const response = await fetch(`/api/sessions/${id}/${path}`, { method: "POST", body });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Something went wrong. Please try again.");
-      return data;
+  function hangUp() {
+    stopped.current = true;
+    stopSpeaking();
+    mic.current?.stop();
+    typed.current?.({ kind: "stopped" });
+    wakeLock.current?.release().catch(() => {});
+  }
+  useEffect(() => hangUp, []);
+  useEffect(() => setTools(mock && new URLSearchParams(location.search).has("tools")), [mock]);
+
+  // The clock stops while we are thinking; the server keeps the real count.
+  useEffect(() => {
+    if (!live || phase === "thinking") return;
+    const timer = setInterval(() => setLeft((ms) => Math.max(0, ms - 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [live, phase]);
+
+  async function api(path: string, body?: BodyInit) {
+    const response = await fetch(`/api/sessions/${id}/${path}`, { method: "POST", body }).catch(() => {
+      throw new CallError("No connection. Retrying…");
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new CallError(data.error || "Something went wrong.", data.retryAfterSeconds);
+    return data;
+  }
+
+  const ports = (useTyping: boolean): Ports => ({
+    say: async (text) => {
+      setCaption(text);
+      if (!(await speak(text, () => (lastWord.current = performance.now())))) {
+        setCaptions(true); // otherwise there would be no way to get the question
+        setNotice("This browser can't play the voice, so captions are on.");
+      }
     },
-    [id],
-  );
-
-  const recorder = useRecorder(async (audio) => {
-    setBusy("transcribe");
-    setError("");
-    try {
+    listen: (options) =>
+      useTyping
+        ? new Promise<Heard>((resolve) => (typed.current = resolve))
+        : mic.current!.listen(options, (value) => {
+            level.current = value;
+            stage.current?.style.setProperty("--level", String(value));
+          }),
+    transcribe: async (audio) => {
       const form = new FormData();
       form.set("audio", audio, "answer");
       const data = await api("transcribe", form);
-      setAnswer(data.text);
-      setSpoken(true);
-      if (mock) {
-        // Test mode only, and only on this device: lets you hear that the mic really worked.
-        setPlayback({ url: URL.createObjectURL(audio), note: `${data.received.type}, ${Math.ceil(data.received.bytes / 1024)} KB` });
-      }
-    } catch (caught) {
-      setError((caught as Error).message);
-    }
-    setBusy("");
+      if (!mock) return data.text;
+      setRecording({ url: URL.createObjectURL(audio), note: `${data.received.type}, ${Math.ceil(data.received.bytes / 1024)} KB` });
+      const words = pretend.current;
+      pretend.current = PRETEND[0];
+      return words === PRETEND[0] ? data.text : words;
+    },
+    submit: async (number, kind, answer) => {
+      const next: InterviewState = await api("answer", JSON.stringify({ number, kind, answer }));
+      if (next.status === "question") setLeft(next.remainingMs);
+      return next;
+    },
+    phase: setPhase,
+    notice: setNotice,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => Date.now(),
+    stopped: () => stopped.current,
   });
 
-  // Restore a half-written answer after a refresh.
-  useEffect(() => {
-    const draft = number && sessionStorage.getItem(draftKey);
-    if (draft) setAnswer(draft);
-  }, [draftKey, number]);
-
-  useEffect(() => {
-    if (number && answer) sessionStorage.setItem(draftKey, answer);
-  }, [answer, draftKey, number]);
-
-  // The clock pauses while we are busy; the server keeps the real count.
-  useEffect(() => {
-    if (!question || busy) return;
-    const timer = setInterval(() => setLeft((ms) => Math.max(0, ms - 1000)), 1000);
-    return () => clearInterval(timer);
-  }, [question, busy]);
-
-  useEffect(() => () => stopSpeaking(), []);
-
-  function show(next: InterviewState) {
-    if (next.status === "done") return router.push(`/s/${id}/report`);
-    if (next.status !== "question") return;
-    setState(next);
-    setLeft(next.remainingMs);
-    if (next.number !== number) {
-      sessionStorage.removeItem(draftKey);
-      setAnswer(next.answer);
-      setSpoken(false);
-      setPlayback(null);
-      speak(next.question);
-    }
-  }
-
   async function start() {
-    setStarted(true);
-    setError("");
-    if (question) return speak(question.question); // resuming after a refresh
-    speak("Let's begin."); // unlocks audio while we still have the tap
-    setBusy("start");
+    stopped.current = false;
+    setLive(true);
+    setNotice("");
+    setPhase("speaking");
+    const opening = speak("Let's begin."); // inside the tap, which is what lets phones play audio
+    mic.current ??= micSupported() ? new Mic() : null;
+    const allowed = mic.current ? await mic.current.unlock() : false;
+    setTyping(!allowed);
+    if (!allowed) setNotice("Your microphone is blocked, so type your answers. You can type skip or repeat that.");
+    navigator.wakeLock?.request("screen").then((lock) => (wakeLock.current = lock)).catch(() => {});
+
     try {
-      const next: InterviewState = await api("interview");
-      if (next.status === "question") speak(next.question);
-      setState(next);
-      if (next.status === "question") setLeft(next.remainingMs);
-    } catch (caught) {
-      setError((caught as Error).message);
-      setStarted(false);
+      await opening;
+      setPhase("thinking");
+      const state: InterviewState = await api("interview");
+      if (state.status === "question") setLeft(state.remainingMs);
+      const result = await runCall(ports(!allowed), state);
+      if (result === "done") return router.push(`/s/${id}/report`);
+      if (result === "paused") setNotice((n) => n || "The call is paused. Tap to carry on.");
+    } catch (error) {
+      setNotice((error as Error).message);
     }
-    setBusy("");
+    if (!stopped.current) setLive(false);
   }
 
-  async function submit(kind: AnswerKind) {
-    stopSpeaking();
-    setBusy("submit");
-    setError("");
-    try {
-      show(await api("answer", JSON.stringify({ number, kind, answer })));
-    } catch (caught) {
-      setError((caught as Error).message);
-    }
-    setBusy("");
-  }
-
-  async function end() {
+  async function endCall() {
     if (!confirm("End the interview now? You'll get a report on what you've answered.")) return;
-    stopSpeaking();
-    setBusy("submit");
+    hangUp();
     try {
-      show(await api("end"));
-    } catch (caught) {
-      setError((caught as Error).message);
+      await api("end");
+      router.push(`/s/${id}/report`);
+    } catch (error) {
+      setNotice((error as Error).message);
+      setLive(false);
     }
-    setBusy("");
   }
 
-  async function record() {
-    stopSpeaking();
-    setError("");
-    setPlayback(null);
-    const problem = await recorder.start();
-    if (problem) setError(problem);
+  function sendTyped(event: FormEvent) {
+    event.preventDefault();
+    if (!draft.trim() || phase !== "listening") return;
+    typed.current?.({ kind: "typed", text: draft });
+    setDraft("");
   }
 
-  const banner = mock && <p className="banner">Test mode: questions, scores and transcripts are scripted. No AI is used.</p>;
+  const started = initial.status === "question";
+  const state = live ? phase : "idle";
 
-  if (!started || !question) {
-    return (
-      <>
-        {banner}
-        <h1>Your interview</h1>
-        <p>Up to 12 questions in 20 minutes. Each one is read aloud. Answer by voice or by typing, and fix the text before you submit.</p>
-        <p className="muted">Turn your volume up. No scores are shown until the end.</p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="actions">
-          <button type="button" onClick={start} disabled={busy !== ""}>
-            {busy === "start" ? "Preparing your first question…" : question ? "Resume interview" : "Start interview"}
-          </button>
-        </div>
-      </>
-    );
-  }
-
-  const locked = busy !== "" || recorder.recording;
   return (
-    <>
-      {banner}
-      <p className="muted status">
-        <span>Question {question.number} of up to {question.total}</span>
-        <span aria-label="Time left">{left ? clock(left) : "Time is up: submit this last answer"}</span>
-      </p>
-      <h1 className="question">{question.question}</h1>
-      <button type="button" className="secondary" onClick={() => speak(question.question)} disabled={recorder.recording}>
-        🔊 Read question aloud
-      </button>
+    <div className="call">
+      <header className="topbar">
+        <span>Resume round</span>
+        <span aria-label="Time left" className="timer">{clock(left)}</span>
+      </header>
 
-      <div className="mic">
-        {recorder.supported ? (
-          <button type="button" className={recorder.recording ? "record on" : "record"} onClick={recorder.recording ? recorder.stop : record} disabled={busy !== ""}>
-            {recorder.recording
-              ? `■ Stop (${clock(recorder.seconds * 1000)} / ${clock(MAX_RECORD_SECONDS * 1000)})`
-              : spoken ? "🎤 Re-record (replaces the text)" : "🎤 Tap to answer"}
+      <div ref={stage} className="stage" data-state={state}>
+        <Avatar />
+        <Identity />
+        {live ? <Waveform phase={phase} mic={level} lastWord={lastWord} /> : <div className="wave" />}
+        <p key={state} className="state" role="status">{live ? LABELS[phase] : started ? "Paused" : ""}</p>
+        {captions && caption && live && <p key={caption} className="caption">{caption}</p>}
+        {notice && <p className="notice" role="alert">{notice}</p>}
+      </div>
+
+      <footer className="dock">
+        {!live && (
+          <button type="button" className="start" onClick={start}>
+            {started ? "Resume interview" : "Start interview"}
           </button>
-        ) : (
-          <p className="muted">Voice isn't available in this browser. Please type your answer.</p>
         )}
-        {busy === "transcribe" && <p role="status">Transcribing…</p>}
-        {playback && (
-          <div className="card">
-            <p className="muted">Test mode: your recording ({playback.note}). Play it to check the mic.</p>
-            <audio controls src={playback.url} />
+        {!live && !started && <p className="hint">About 20 minutes. Answer out loud.</p>}
+        {live && typing && (
+          <form onSubmit={sendTyped} className="typed">
+            <textarea rows={2} maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Your answer" placeholder="Type your answer" />
+            <button type="submit" disabled={phase !== "listening" || !draft.trim()}>Send</button>
+          </form>
+        )}
+        {(live || started) && (
+          <div className="controls">
+            <button type="button" className="round" aria-pressed={captions} aria-label={`Captions ${captions ? "on" : "off"}`} onClick={() => setCaptions((c) => !c)}>
+              <Icon d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM10.5 10.2a2.3 2.3 0 1 0 0 3.6M17 10.2a2.3 2.3 0 1 0 0 3.6" />
+            </button>
+            <button type="button" className="round end" aria-label="End call" onClick={endCall}>
+              <Icon d="M7.5 4.5 10 9l-2 1.6a12 12 0 0 0 5.4 5.4L15 14l4.5 2.5-.8 3a2 2 0 0 1-2.1 1.4C10 20.200 3.800 14 3.100 7.400a2 2 0 0 1 1.400-2.100zM20 4 4 20" />
+            </button>
+            <button type="button" className="round" aria-label="I'm done" disabled={phase !== "listening" || !live || typing} onClick={() => mic.current?.done()}>
+              <Icon d="m5 12.5 4.5 4.5L19 7.5" />
+            </button>
           </div>
         )}
-      </div>
+        {tools && (
+          <details className="tools">
+            <summary>Tools</summary>
+            <label>
+              Pretend my next words were
+              <select onChange={(e) => (pretend.current = e.target.value)}>
+                {PRETEND.map((p) => <option key={p}>{p}</option>)}
+              </select>
+            </label>
+            {recording && (
+              <>
+                <p>Your last recording ({recording.note}):</p>
+                <audio controls src={recording.url} />
+              </>
+            )}
+          </details>
+        )}
+      </footer>
+    </div>
+  );
+}
 
-      <label htmlFor="answer">{spoken ? "Transcript: fix any mistakes, then submit" : "Or type your answer"}</label>
-      <textarea id="answer" rows={7} value={answer} disabled={locked} onChange={(e) => setAnswer(e.target.value)} />
-      <p className={answer.length > MAX_CHARS ? "error" : "muted"}>{answer.length} / {MAX_CHARS}</p>
-
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="actions">
-        <button type="button" onClick={() => submit(spoken ? "voice" : "typed")} disabled={locked || !answer.trim() || answer.length > MAX_CHARS}>
-          {busy === "submit" ? "Thinking…" : "Submit answer"}
-        </button>
-        <button type="button" className="secondary" onClick={() => submit("skip")} disabled={locked}>Skip</button>
-        <button type="button" className="secondary" onClick={() => submit("idk")} disabled={locked}>I don&apos;t know</button>
-        <button type="button" className="danger" onClick={end} disabled={locked}>End interview</button>
-      </div>
-    </>
+function Icon({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
   );
 }

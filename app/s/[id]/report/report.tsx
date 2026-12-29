@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Avatar, Identity } from "@/app/interviewer";
 import type { Report } from "@/lib/report";
 
-export default function ReportView({ id, mock }: { id: string; mock: boolean }) {
+export default function ReportView({ id }: { id: string }) {
   const router = useRouter();
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState("");
@@ -46,7 +47,11 @@ export default function ReportView({ id, mock }: { id: string; mock: boolean }) 
 
   return (
     <>
-      {mock && <p className="banner">Test mode: these scores and comments are scripted and say nothing about your answers.</p>}
+      <header className="topbar"><span>Resume round</span></header>
+      <div className="hero">
+        <Avatar small />
+        <Identity />
+      </div>
       <h1>Your report</h1>
       {report.overall === null ? <p>No questions were answered, so there is nothing to score.</p> : (
         <>
@@ -79,6 +84,16 @@ export default function ReportView({ id, mock }: { id: string; mock: boolean }) 
           ))}
           <h2>3-day plan</h2>
           {report.plan.map((d) => <div key={d.day}><strong>Day {d.day}</strong>{list(d.tasks)}</div>)}
+          <h2>Full transcript</h2>
+          <details className="card">
+            <summary>Show everything that was asked and answered</summary>
+            {report.questions.map((q) => (
+              <div key={q.number}>
+                <p><strong>Interviewer:</strong> {q.question}</p>
+                <p><strong>You:</strong> {q.answer}</p>
+              </div>
+            ))}
+          </details>
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}

@@ -40,7 +40,7 @@ export function buildReport(
     questions: turns.map((t) => ({
       number: t.number,
       question: t.question,
-      answer: t.answerKind === "skip" ? "(skipped)" : (t.answer ?? ""),
+      answer: t.answerKind === "skip" ? "(skipped)" : (t.answer ?? ""), // as transcribed or typed
       missed: t.feedback?.missed ?? [],
       better: skipped.get(t.number) ?? t.feedback?.better_answer ?? "",
       score: t.score!,
