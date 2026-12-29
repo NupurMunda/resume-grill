@@ -30,7 +30,7 @@ export function mockReply(purpose: string, input: any): unknown {
     const text: string = input.resumeText;
     const found = TECH.filter((t) => new RegExp(`(?<![\\w+])${escapeRegExp(t)}(?![\\w+])`, "i").test(text)).slice(0, 8);
     return {
-      skills: found.map((name) => ({ name, evidence: "Listed on your resume (test mode)" })),
+      skills: found.map((name) => ({ name, evidence: "Listed on your resume" })),
       projects: [
         { name: "Sample order pipeline", summary: "A made-up project used in test mode", tech: found.slice(0, 2), claims: ["cut latency 40%"] },
         { name: "Sample chat app", summary: "A second made-up project", tech: [], claims: [] },
@@ -51,8 +51,8 @@ export function mockReply(purpose: string, input: any): unknown {
       score,
       covered: score >= 3 ? ["A concrete example"] : [],
       missed: score >= 5 ? [] : ["The trade-off involved", "Your own contribution"],
-      feedback: "Scripted feedback (test mode): the score does not reflect what you said.",
-      better_answer: "Scripted better answer (test mode): state the problem, your choice, the alternative you rejected, how you measured the result and your own part.",
+      feedback: "Scripted feedback: the score does not reflect what you said.",
+      better_answer: "Scripted better answer: state the problem, your choice, the alternative you rejected, how you measured the result and your own part.",
     };
   }
   if (purpose === "report") {
@@ -64,7 +64,7 @@ export function mockReply(purpose: string, input: any): unknown {
         { day: 2, tasks: ["Note how every number on your resume was measured"] },
         { day: 3, tasks: ["Practise two-minute answers aloud"] },
       ],
-      skipped_answers: input.turns.filter((t: any) => t.skipped).map((t: any) => ({ number: t.number, better_answer: "Scripted better answer for a skipped question (test mode)." })),
+      skipped_answers: input.turns.filter((t: any) => t.skipped).map((t: any) => ({ number: t.number, better_answer: "Scripted better answer for a skipped question." })),
     };
   }
   throw new Error(`No scripted reply for ${purpose}`);
