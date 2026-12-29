@@ -1,0 +1,46 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Level {
+  STUDENT
+  SDE1
+  SDE2
+}
+
+enum SessionStatus {
+  REVIEW
+  READY
+}
+
+model Session {
+  id            String        @id
+  level         Level
+  profileJson   Json
+  plan          Json?
+  status        SessionStatus @default(REVIEW)
+  retainConsent Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  expiresAt     DateTime
+
+  @@index([expiresAt])
+}
+
+// Token counts only, never content. sessionId is cleared when the session is deleted.
+model LlmLog {
+  id           Int      @id @default(autoincrement())
+  sessionId    String?
+  purpose      String
+  model        String
+  inputTokens  Int
+  outputTokens Int
+  latencyMs    Int
+  createdAt    DateTime @default(now())
+
+  @@index([sessionId])
+}
