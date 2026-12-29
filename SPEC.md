@@ -10,7 +10,7 @@
 - I have no laptop: build in the cloud environment, push each milestone to GitHub, and deploy to Vercel so I can test on my phone.
 
 ## 1. Goal
-A candidate uploads a resume, does a 20-minute text interview about it, and gets a report: where they are weak and how to improve.
+A candidate uploads a resume, does a 20-minute voice interview about it (typing as a fallback), and gets a report: where they are weak and how to improve.
 
 **Users:** interns, students and level 1-2 candidates preparing for resume / project deep-dive rounds, in software development and AI roles.
 
@@ -23,18 +23,18 @@ A candidate uploads a resume, does a 20-minute text interview about it, and gets
 **Finished** means the interview reached its end: 12 questions, the 20-minute timer, or no topics left. Ending early does not count.
 
 ## 2. Scope
-**In:** PDF resume, text answers, adaptive difficulty, follow-ups, final report, delete my data, bookable time slots with a waitlist, optional retention consent.
-**Out:** voice, video, DSA coding, system design rounds, payments, RAG, fine-tuning, company-specific modes.
+**In:** PDF resume, spoken questions, spoken or typed answers, adaptive difficulty, follow-ups, final report, delete my data, bookable time slots with a waitlist, optional retention consent.
+**Out:** live two-way audio conversation, scoring of tone or accent, video, DSA coding, system design rounds, payments, RAG, fine-tuning, company-specific modes.
 
 ## 3. User flow
 1. Landing page: what it does, and the day's free and booked slots.
 2. Book a slot. No account: the booking gives a private link. If the day is full, join its waitlist.
 3. At the slot, open the link and give consent (two separate checkboxes, both unchecked):
-   - **Required:** processing of the resume. The text says redacted resume text and answers are processed by Groq in the US, and that users must be 18 or older.
+   - **Required:** processing of the resume. The text says redacted resume text, answers and voice recordings are processed by Groq in the US, that recordings are not stored by this app, and that users must be 18 or older.
    - **Optional:** retention of anonymised answers and scores (section 10.2). Declining changes nothing else.
 4. Upload PDF (max 2 MB, 4 pages) and choose a role and a level (section 1).
 5. Review screen: extracted skills and projects. User can edit or remove items.
-6. Interview: one question at a time, 20-minute timer or 12 questions, whichever comes first. Buttons: Skip, I don't know, End interview.
+6. Interview: one question at a time, 20-minute timer or 12 questions, whichever comes first. Buttons: Skip, I don't know, End interview. Voice as in section 8.4.
 7. Report page. If retention was accepted, it shows a withdrawal code.
 8. "Delete my data" removes the resume text, answers and report, including any retained copy.
 
@@ -57,7 +57,8 @@ No scores are shown during the interview.
 - Node 24, Next.js 16, Postgres with Prisma 7, `unpdf` for PDF text
 - LLM through a single OpenAI-compatible client in `lib/llm.ts`, provider-agnostic: switching provider is an env change. No provider-specific SDK.
 - Env: `LLM_BASE_URL`, `LLM_API_KEY`, `MODEL_FAST` (parsing, questions), `MODEL_SMART` (scoring, report)
-- Defaults: `MODEL_FAST=openai/gpt-oss-20b`, `MODEL_SMART=openai/gpt-oss-120b`
+- Defaults: `MODEL_FAST=openai/gpt-oss-20b`, `MODEL_SMART=openai/gpt-oss-120b`, `MODEL_TRANSCRIBE=whisper-large-v3-turbo`
+- Speech-to-text goes through `lib/llm.ts` too (OpenAI-compatible transcription endpoint). Question audio uses the browser's `speechSynthesis`.
 - Groq free plan (`https://api.groq.com/openai/v1`) for dev, evals and production
 - App on Vercel, database on a free hosted Postgres
 - Keys are entered in secure forms or dashboard settings, never in chat
@@ -81,6 +82,12 @@ No scores are shown during the interview.
 - Sources: console.groq.com/docs (`models`, `rate-limits`, `structured-outputs`, `your-data`, `legal/services-agreement`), groq.com/privacy-policy
 
 **Capacity (estimate):** 3 interviews a day need about 110K tokens on `gpt-oss-120b` and 70K on `gpt-oss-20b`, out of 200K each, and about 40 of 100 requests per model. Measure real usage in milestone 2. Dev and eval calls use the same quota.
+
+### 4.2 Groq speech-to-text, free plan (checked 2026-12-29)
+`whisper-large-v3-turbo`: 10 requests a minute, 100 a day, 1,800 audio-seconds an hour, 7,200 a day. Files up to 25 MB; `webm`, `mp4` and `m4a` accepted; each request is billed as at least 10 seconds; optional `language` and a spelling `prompt` of up to 224 tokens.
+Sources: console.groq.com/docs (`speech-to-text`, `rate-limits`)
+
+3 interviews a day need about 36 requests and at most 3,600 audio-seconds, leaving room for re-records.
 
 ## 5. Resume parsing
 Extract text from the PDF, redact email, phone, links and address **before** any LLM call (drop the whole header above the first section, then pattern-match the rest), then return:
@@ -138,7 +145,7 @@ Rubric:
 - 4: correct, specific, explains trade-offs
 - 5: deep, with real examples, edge cases and own contribution
 
-Judge content, not English fluency or answer length. Judge against what the role and level call for.
+Judge content, not English fluency or answer length. Judge against what the role and level call for. Answers may be speech transcripts: ignore filler words and likely transcription mistakes.
 
 **8.3 Report writer**
 Input: a compact summary of all turns (topic, score, covered, missed), not full answers, to fit the token limit. Numbers are calculated in code, not by the LLM. Per-question text comes from the saved scorer output. Better answers for skipped questions are written here.
@@ -153,6 +160,16 @@ Input: a compact summary of all turns (topic, score, covered, missed), not full 
 - Long wait or daily limit reached: keep the session and tell the user when to come back.
 - Waiting time does not count against the 20-minute timer.
 - Don't start a booked interview if the remaining daily quota can't cover it. Offer another slot.
+
+**8.4 Voice**
+- A "Start interview" tap comes first, because phone browsers block audio without one.
+- Each question is read aloud with `speechSynthesis` and is always shown as text. A "Read question aloud" button repeats it. Prefer on-device voices, since questions mention resume details.
+- Tap the mic to start and tap again to stop. Recordings stop by themselves at 120 seconds.
+- The transcript appears in the answer box. The user can edit it or re-record, and nothing is scored until they submit.
+- Typing always works: if the mic is refused or unsupported, or transcription fails or is rate limited.
+- The transcription `prompt` carries technology names from the profile.
+- **Audio is never stored or logged**, on the device or the server. It is held in memory only for the request. Retention consent covers the submitted text only.
+- The 20-minute timer keeps running while recording, and pauses while the app is transcribing or waiting.
 
 ## 9. Report
 - Overall score and score per topic
@@ -197,7 +214,7 @@ Anonymous sessions with unguessable IDs. Auto-delete after 7 days. "Delete my da
 
 ## 12. Milestones
 1. Setup, database, consent, upload, redaction, parsing, review screen, first Vercel deploy
-2. Engine with tests, interview loop, scoring, 429 handling
+2. Engine with tests, voice interview loop (read aloud, record, transcribe, edit, submit, typing fallback), scoring, 429 handling, updated consent text. Tested on Android Chrome and iPhone Safari.
 3. Report and resources
 4. Evals on each candidate model, booking and waitlist, limits, delete and auto-delete, retention and withdrawal, token logging
 5. Production hardening on Vercel, README with architecture diagram and measured results
