@@ -7,6 +7,7 @@
 - Ask when something is unclear.
 - Check current official docs for any library or LLM API before using it.
 - No paid APIs or paid services.
+- I have no laptop: build in the cloud environment, push each milestone to GitHub, and deploy to Vercel so I can test on my phone.
 
 ## 1. Goal
 A candidate uploads a resume, does a 20-minute text interview about it, and gets a report: where they are weak and how to improve.
@@ -44,18 +45,21 @@ No scores are shown during the interview.
 - A booking not started 10 minutes into its slot is released.
 - Users can cancel from their private link.
 - **Waitlist:** per day, first come first served. A cancelled slot goes to the first person waiting, who sees it on their private link. No email or other contact details are collected.
-- Booking can be switched off by env for local dev.
+- Booking can be switched off by env for development.
+- Until booking ships, the deployed app asks for an access code (env `ACCESS_CODE`), so strangers can't use up the quota.
 
 ## 4. Stack
 - Next.js (App Router) + TypeScript, one app for UI and API
 - Node 24, Next.js 16, Postgres with Prisma 7, `unpdf` for PDF text
-- LLM through a single OpenAI-compatible client in `lib/llm.ts`. No provider-specific SDK.
-- Env: `LLM_BASE_URL`, `LLM_API_KEY`, `MODEL_FAST` (parsing), `MODEL_SMART` (questions, scoring, report)
-- Dev: local Ollama (`http://localhost:11434/v1`), so the dev app runs on my computer
-- Deployed: Groq free plan (`https://api.groq.com/openai/v1`), app on Vercel
+- LLM through a single OpenAI-compatible client in `lib/llm.ts`, provider-agnostic: switching provider is an env change. No provider-specific SDK.
+- Env: `LLM_BASE_URL`, `LLM_API_KEY`, `MODEL_FAST` (parsing, questions), `MODEL_SMART` (scoring, report)
+- Defaults: `MODEL_FAST=openai/gpt-oss-20b`, `MODEL_SMART=openai/gpt-oss-120b`
+- Groq free plan (`https://api.groq.com/openai/v1`) for dev, evals and production
+- App on Vercel, database on a free hosted Postgres
+- Keys are entered in secure forms or dashboard settings, never in chat
 - Code in a private GitHub repo
 - zod to validate every LLM response
-- Vitest for tests
+- Vitest for tests. Automated tests mock the LLM and never call Groq.
 - Secrets in `.env`, never committed; provide `.env.example`
 
 ### 4.1 Groq free plan (checked 2026-12-29)
@@ -72,7 +76,7 @@ No scores are shown during the interview.
 - Data: Groq may not train on inputs or outputs without permission. Inference data isn't retained by default, but may be logged up to 30 days for reliability or abuse checks. Stored data is in the US. **Turn on Zero Data Retention** in Data Controls.
 - Sources: console.groq.com/docs (`models`, `rate-limits`, `structured-outputs`, `your-data`, `legal/services-agreement`), groq.com/privacy-policy
 
-**Capacity (estimate):** an interview is about 26 requests and 60K tokens. The app books 3 a day (about 180K tokens). Almost all of it goes to `MODEL_SMART`, against that model's 200K daily limit, so there is little room for retries or eval runs. Measure real usage in milestone 2.
+**Capacity (estimate):** 3 interviews a day need about 110K tokens on `gpt-oss-120b` and 70K on `gpt-oss-20b`, out of 200K each, and about 40 of 100 requests per model. Measure real usage in milestone 2. Dev and eval calls use the same quota.
 
 ## 5. Resume parsing
 Extract text from the PDF, redact email, phone, links and address **before** any LLM call (drop the whole header above the first section, then pattern-match the rest), then return:
@@ -172,7 +176,7 @@ Anonymous sessions with unguessable IDs. Auto-delete after 7 days. "Delete my da
 - Questions are kept because an answer and score mean nothing without them.
 - Anonymising: redact contacts, and replace project, company and personal names with placeholders. This is best effort, so I check each record by hand before using it.
 - **Withdrawal:** before day 7, from the private link. After that, with the withdrawal code on a withdraw page. Either removes the data. A lost code can't be recovered, and the consent text says so.
-- Retained data is kept until withdrawn.
+- Retained data is deleted 12 months after it was copied, or sooner on withdrawal. The consent text says so.
 
 ## 11. Limits and quality
 - 3 booked interviews per day for the whole app (section 3.1); daily global request and token caps from env (replaces the spend cap)
@@ -181,17 +185,17 @@ Anonymous sessions with unguessable IDs. Auto-delete after 7 days. "Delete my da
 - Works well on mobile
 - Refreshing the page resumes the session
 - `npm run eval -- --model <name>`: runs the scorer on `evals/answers.jsonl` (my hand-scored set)
-- Run on local Ollama by default. Use Groq only for models my computer can't run, and to confirm the final deployed choice.
-- **Never use Groq quota during booked slots.** Before a Groq run, the script checks the deployed bookings and refuses if any slot is booked in the last or next 24 hours, or if it can't check. It then blocks free slots for the next 24 hours, so later bookings get a full quota. Groq runs are paced to the rate limits.
+- Evals run on Groq
+- **Never use Groq quota during booked slots.** Before a Groq run, the script checks the deployed bookings and refuses if any slot is booked in the last or next 24 hours, or if it can't check. It then blocks free slots for the next 24 hours, so later bookings get a full quota. Runs are paced to the rate limits. Once booking is live, dev calls follow the same rule.
 - It prints within-1 agreement, exact agreement and a score-by-score table
-- Run it on every candidate model before choosing one. The deployed choice is measured on Groq, because local results can differ.
+- Run it on every candidate scoring model (`gpt-oss-120b`, `gpt-oss-20b`, `qwen/qwen3.8-27b`) to confirm the choice
 - Include plenty of 1s and 5s among the 30, and keep some answers out of prompt tuning
 
 ## 12. Milestones
-1. Setup, database, consent, upload, redaction, parsing, review screen
+1. Setup, database, consent, upload, redaction, parsing, review screen, first Vercel deploy
 2. Engine with tests, interview loop, scoring, 429 handling
 3. Report and resources
 4. Evals on each candidate model, booking and waitlist, limits, delete and auto-delete, retention and withdrawal, token logging
-5. Deploy to Vercel with Groq, README with architecture diagram and measured results
+5. Production hardening on Vercel, README with architecture diagram and measured results
 
 **Done when:** a new user can go from upload to report on a phone without help, tests pass, and the eval target in section 1 is met.
