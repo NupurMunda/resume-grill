@@ -226,3 +226,13 @@ Anonymous sessions with unguessable IDs. Auto-delete after 7 days. "Delete my da
 5. Production hardening on Vercel, README with architecture diagram and measured results
 
 **Done when:** a new user can go from upload to report on a phone without help, tests pass, and the eval target in section 1 is met.
+
+## 13. Required before any public launch (not built; plan to be approved first)
+1. **Google sign-in.**
+2. **One free interview per account.**
+3. **One-time paid codes** for more interviews. Each code works once.
+4. **Server-side limits:** every limit is enforced on the server, never only in the browser.
+5. **Off-topic and prompt-injection rules,** with tests. The resume and every spoken or typed answer stay untrusted data.
+6. **No `?tools=1` in production.**
+
+These change earlier sections and must be reconciled in the plan: "payments" is out of scope in section 2, booking has no account (sections 3 and 3.1), and the data model and consent text don't cover a Google identity.
