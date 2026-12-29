@@ -32,7 +32,7 @@ export function mockReply(purpose: string, input: any): unknown {
     return {
       skills: found.map((name) => ({ name, evidence: "Listed on your resume" })),
       projects: [
-        { name: "Sample order pipeline", summary: "A made-up project used in test mode", tech: found.slice(0, 2), claims: ["cut latency 40%"] },
+        { name: "Sample order pipeline", summary: "A made-up sample project", tech: found.slice(0, 2), claims: ["cut latency 40%"] },
         { name: "Sample chat app", summary: "A second made-up project", tech: [], claims: [] },
       ],
       experience: [],
