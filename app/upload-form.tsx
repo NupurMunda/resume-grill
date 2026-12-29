@@ -56,7 +56,8 @@ export default function UploadForm({ needsCode }: { needsCode: boolean }) {
         <input type="checkbox" name="consent" value="yes" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
         <span>
           Required: I am 18 or older, and I agree that my resume text (with contact details removed), my answers and my
-          voice recordings are processed by Groq, an AI provider, in the US. This app does not store recordings. If you block
+          voice recordings are processed by Groq, an AI provider, in the US. What the interviewer says, which can mention
+          details from my resume, is turned into speech by Microsoft Azure. This app does not store recordings. If you block
           the microphone, you can type instead.
         </span>
       </label>

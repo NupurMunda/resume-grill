@@ -164,7 +164,7 @@ Input: a compact summary of all turns (topic, score, covered, missed), not full 
 **8.4 Voice call**
 - Full screen, near-black with one warm accent: the interviewer "Aria" (initial avatar, thin rings, "AI interviewer"), a slim waveform and a Speaking, Listening or Thinking label, the timer, and round controls for captions, End call and "I'm done". No question text, text box, record button or Submit. Captions are off by default. The upload, start and report screens use the same style.
 - The waveform follows the real mic level. Browsers do not expose the built-in voice's audio, so while the AI speaks it follows word boundaries, or a talking rhythm where none are reported.
-- One "Start interview" tap, then it runs itself: the AI speaks (`speechSynthesis`, on-device voices preferred), the mic opens, the candidate answers, about 3 seconds of silence ends the turn, and the AI replies.
+- One "Start interview" tap, then it runs itself: the AI speaks (Azure text to speech, section 8.5), the mic opens, the candidate answers, about 3 seconds of silence ends the turn, and the AI replies.
 - A small "I'm done" button ends the turn too, for pauses and noisy rooms. A turn is at most 120 seconds.
 - "Repeat that", "skip" and "I don't know" work by voice. They count only when they are the whole utterance.
 - Before the next question the AI says a short neutral line ("Okay, got it"), chosen in code. No praise, no scores.
@@ -176,6 +176,13 @@ Input: a compact summary of all turns (topic, score, covered, missed), not full 
 - The transcription `prompt` carries technology names from the profile.
 - **Audio is never stored or logged**, on the device or the server. In test mode only, the last recording is held on the device for playback. Retention consent covers the submitted text only.
 - The 20-minute timer pauses while the app is transcribing or waiting.
+
+**8.5 Aria's voice**
+- Azure AI Speech, free F0 tier (0.5 million neural characters a month), voice `en-IN-NeerjaNeural` (env `AZURE_SPEECH_VOICE`), slightly slower than normal with short pauses between sentences.
+- Called from the server only; the key never reaches the browser. The server speaks only the current question and the fixed lines.
+- If Azure is not set up, fails or hits its limit, a female on-device browser voice is used. Browsers don't report gender, so it is chosen by name; some Android phones don't name theirs.
+- Questions are written as short conversational sentences, only from what is on the resume.
+- The consent text names Azure. Before charging users, check Microsoft's terms for commercial use of the free tier.
 
 ## 9. Report
 - Overall score and score per topic

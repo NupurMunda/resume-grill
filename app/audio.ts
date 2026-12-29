@@ -1,40 +1,114 @@
 /** Browser side of the call: the interviewer's voice and the microphone. */
 import type { Heard } from "@/lib/call";
 import { newVad, vadStep } from "@/lib/vad";
+import { pickVoice } from "@/lib/voices";
 
 const TICK_MS = 100;
 
-/** Resolves when the sentence has been spoken. Returns false if this browser can't speak. */
-export function speak(text: string, onWord?: () => void): Promise<boolean> {
-  const synth = window.speechSynthesis;
-  if (!synth) return new Promise((resolve) => setTimeout(() => resolve(false), 1500));
-  synth.cancel();
-  return new Promise((resolve) => {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "en-US";
-    utterance.onboundary = () => onWord?.();
-    // Prefer on-device voices: questions mention resume details.
-    const voices = synth.getVoices().filter((v) => v.lang.startsWith("en") && v.localService);
-    const voice = voices.find((v) => v.lang === "en-IN") ?? voices.find((v) => v.lang === "en-US") ?? voices[0];
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-    }
-    // Some phone browsers never fire onend, so don't rely on it alone.
-    const fallback = setTimeout(() => resolve(true), 4000 + text.split(/\s+/).length * 600);
-    utterance.onend = () => {
-      clearTimeout(fallback);
-      resolve(true);
-    };
-    utterance.onerror = (event) => {
-      clearTimeout(fallback);
-      resolve(event.error === "interrupted" || event.error === "canceled");
-    };
-    synth.speak(utterance);
-  });
+// Half a second of silence, played inside a tap so phones let us play audio later.
+const SILENCE = `data:audio/wav;base64,UklGRsQPAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YaAPAAA${"gICA".repeat(1333)}gA==`;
+const BAR_SECONDS = 0.08;
+
+export type Spoken = { audio: Blob; voice: string };
+
+/** Loudness of the clip over time, so the waveform can follow Aria's voice. */
+async function envelope(audio: Blob): Promise<number[]> {
+  try {
+    const buffer = await new OfflineAudioContext(1, 1, 24_000).decodeAudioData(await audio.arrayBuffer());
+    const samples = buffer.getChannelData(0);
+    const size = Math.floor(buffer.sampleRate * BAR_SECONDS);
+    return Array.from({ length: Math.ceil(samples.length / size) }, (_, i) => {
+      const part = samples.subarray(i * size, (i + 1) * size);
+      return Math.min(1, Math.sqrt(part.reduce((sum, v) => sum + v * v, 0) / part.length) * 5);
+    });
+  } catch {
+    return [];
+  }
 }
 
-export const stopSpeaking = () => window.speechSynthesis?.cancel();
+/** Aria's voice: the server's Azure audio when there is some, a female browser voice otherwise. */
+export class Speaker {
+  private player = new Audio();
+  private levels: number[] = [];
+  private finish: (() => void) | null = null;
+  private cancelled = 0;
+
+  /** Call inside a tap. */
+  unlock() {
+    this.player.src = SILENCE;
+    void this.player.play().catch(() => {});
+    window.speechSynthesis?.getVoices();
+    window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
+  }
+
+  /** The clip's loudness right now, or null when the browser voice is speaking. */
+  level = (): number | null => (this.levels.length ? (this.levels[Math.floor(this.player.currentTime / BAR_SECONDS)] ?? 0) : null);
+
+  stop() {
+    this.cancelled++;
+    this.player.pause();
+    window.speechSynthesis?.cancel();
+    this.finish?.();
+  }
+
+  /** Resolves when the line has been spoken, with the voice used, or null if nothing could speak. */
+  async say(text: string, fetched: () => Promise<Spoken | null>, onWord: () => void): Promise<string | null> {
+    const turn = this.cancelled;
+    const speech = await fetched().catch(() => null);
+    if (turn !== this.cancelled) return "";
+    if (speech) {
+      this.levels = await envelope(speech.audio);
+      const played = await this.play(speech.audio);
+      this.levels = [];
+      if (played || turn !== this.cancelled) return `Azure ${speech.voice}`;
+    }
+    return this.browser(text, onWord);
+  }
+
+  private play(audio: Blob): Promise<boolean> {
+    const url = URL.createObjectURL(audio);
+    return new Promise<boolean>((resolve) => {
+      const done = (ok: boolean) => {
+        clearTimeout(limit);
+        this.finish = null;
+        URL.revokeObjectURL(url);
+        resolve(ok);
+      };
+      const limit = setTimeout(() => done(true), 30_000);
+      this.finish = () => done(true);
+      this.player.onended = () => done(true);
+      this.player.onerror = () => done(false);
+      this.player.src = url;
+      this.player.play().catch(() => done(false));
+    });
+  }
+
+  private browser(text: string, onWord: () => void): Promise<string | null> {
+    const synth = window.speechSynthesis;
+    if (!synth) return new Promise((resolve) => setTimeout(() => resolve(null), 1500));
+    synth.cancel();
+    const { voice, knownFemale } = pickVoice(synth.getVoices());
+    const name = voice ? `Browser: ${voice.name} (${voice.lang})${knownFemale ? "" : ", gender unknown"}` : "Browser: default voice";
+    return new Promise((resolve) => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = voice?.lang ?? "en-IN";
+      if (voice) utterance.voice = voice;
+      utterance.rate = 0.93;
+      utterance.onboundary = onWord;
+      // Some phone browsers never fire onend, so don't rely on it alone.
+      const limit = setTimeout(() => done(name), 4000 + text.split(/\s+/).length * 600);
+      const done = (result: string | null) => {
+        clearTimeout(limit);
+        this.finish = null;
+        resolve(result);
+      };
+      this.finish = () => done(name);
+      utterance.onend = () => done(name);
+      utterance.onerror = (event) => done(event.error === "interrupted" || event.error === "canceled" ? name : null);
+      synth.speak(utterance);
+    });
+  }
+}
 
 export const micSupported = () => "mediaDevices" in navigator && "MediaRecorder" in window && "AudioContext" in window;
 

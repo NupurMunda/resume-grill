@@ -32,12 +32,16 @@ const LONGEST_WAIT_S = 90;
 // Neutral on purpose: nothing here may sound like praise or a score.
 const ACKS = ["Okay, got it.", "Alright.", "Okay.", "Got it, thank you."];
 export const LINES = {
+  opening: "Let's begin.",
   skip: "Okay, let's move on.",
   idk: "No problem.",
   again: "Sorry, I didn't catch that. Could you say it again?",
   nudge: "Take your time. You can also say repeat that, or skip.",
   closing: "That's the end of the interview. Thank you.",
 };
+
+/** Is this one of the fixed lines the interviewer says (questions aside)? */
+export const isAriaLine = (text: string) => [...ACKS, ...Object.values(LINES)].includes(text);
 
 /** Retries a network step, waiting out rate limits. Returns undefined when the call should pause. */
 async function persist<T>(ports: Ports, step: () => Promise<T>): Promise<T | undefined> {

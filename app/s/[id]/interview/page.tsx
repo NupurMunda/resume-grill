@@ -13,5 +13,5 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
   const state = await getState(deps, id);
   // Scores, expected points and the transcript stay on the server until the report.
   if (state.status === "done") redirect(`/s/${id}/report`);
-  return <Interview id={id} initial={state} mock={isMock()} />;
+  return <Interview id={id} initial={state} mock={isMock()} allowTools={process.env.VERCEL_ENV !== "production"} />;
 }

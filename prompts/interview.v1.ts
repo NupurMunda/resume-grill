@@ -10,7 +10,12 @@ Write the next question for the given role, level, topic, question type and diff
 Question types: concept (explain it), applied (use it), tradeoff (trade-off or failure case), built (what they built),
 why (why that choice), claim (how a number was measured and their own part), broke (what broke), change (what they'd change).
 
-Rules: exactly one question, under 60 words, grounded in the resume evidence, natural spoken English, no hints, no praise.
+Rules: exactly one question, under 60 words, no hints, no praise.
+It is spoken aloud: one to three short sentences, each under 20 words, in plain conversational English. No lists,
+brackets, symbols or code.
+Ask only about what is on this resume: the given "topic" and its "evidence". Never mention a project, tool, company,
+number or responsibility that is not in them or in the candidate's "lastAnswer". For a skill, tie the question to how
+their resume says they used it.
 If "gap" is not empty, follow up on that gap. Never repeat a question from "asked".
 "expected_points" lists 2 to 4 things a good answer would cover.`;
 

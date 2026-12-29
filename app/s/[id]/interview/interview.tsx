@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Mic, micSupported, speak, stopSpeaking } from "@/app/audio";
+import { Mic, micSupported, Speaker, type Spoken } from "@/app/audio";
 import { Avatar, Identity } from "@/app/interviewer";
-import { CallError, runCall, type Heard, type Phase, type Ports } from "@/lib/call";
+import { CallError, LINES, runCall, type Heard, type Phase, type Ports } from "@/lib/call";
 import type { InterviewState } from "@/lib/interview";
 import Waveform from "./waveform";
 
@@ -12,7 +12,9 @@ const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms 
 const LABELS: Record<Phase, string> = { speaking: "Speaking", listening: "Listening", thinking: "Thinking" };
 const PRETEND = ["(a normal answer)", "repeat that", "skip", "I don't know"];
 
-export default function Interview({ id, initial, mock }: { id: string; initial: InterviewState; mock: boolean }) {
+type Props = { id: string; initial: InterviewState; mock: boolean; allowTools: boolean };
+
+export default function Interview({ id, initial, mock, allowTools }: Props) {
   const router = useRouter();
   const [live, setLive] = useState(false);
   const [phase, setPhase] = useState<Phase>("thinking");
@@ -24,7 +26,12 @@ export default function Interview({ id, initial, mock }: { id: string; initial: 
   const [draft, setDraft] = useState("");
   const [recording, setRecording] = useState<{ url: string; note: string } | null>(null);
 
-  const [tools, setTools] = useState(false); // testing aids, only with ?tools=1
+  const [tools, setTools] = useState(false); // testing aids, only with ?tools=1 and never in production
+  const [voiceUsed, setVoiceUsed] = useState("");
+  const speaker = useRef<Speaker | null>(null);
+  const clips = useRef(new Map<string, Spoken>()); // fixed lines, fetched once
+  const noAzure = useRef(false);
+  const forceBrowser = useRef(false);
   const stage = useRef<HTMLDivElement>(null);
   const level = useRef(0);
   const lastWord = useRef(0);
@@ -36,13 +43,13 @@ export default function Interview({ id, initial, mock }: { id: string; initial: 
 
   function hangUp() {
     stopped.current = true;
-    stopSpeaking();
+    speaker.current?.stop();
     mic.current?.stop();
     typed.current?.({ kind: "stopped" });
     wakeLock.current?.release().catch(() => {});
   }
   useEffect(() => hangUp, []);
-  useEffect(() => setTools(mock && new URLSearchParams(location.search).has("tools")), [mock]);
+  useEffect(() => setTools(allowTools && new URLSearchParams(location.search).has("tools")), [allowTools]);
 
   // The clock stops while we are thinking; the server keeps the real count.
   useEffect(() => {
@@ -60,10 +67,33 @@ export default function Interview({ id, initial, mock }: { id: string; initial: 
     return data;
   }
 
+  /** Azure speech from our server, or null to use the browser voice. */
+  async function azure(text: string): Promise<Spoken | null> {
+    if (forceBrowser.current || noAzure.current) return null;
+    const cached = clips.current.get(text);
+    if (cached) return cached;
+    const response = await fetch(`/api/sessions/${id}/speak`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(7000),
+    });
+    if (response.status === 503) noAzure.current = true; // not set up on this server
+    if (!response.ok) return null;
+    const speech = { audio: await response.blob(), voice: response.headers.get("X-Voice") ?? "" };
+    if (Object.values(LINES).includes(text)) clips.current.set(text, speech);
+    return speech;
+  }
+
+  async function sayAloud(text: string) {
+    const used = await speaker.current!.say(text, () => azure(text), () => (lastWord.current = performance.now()));
+    if (used) setVoiceUsed(used);
+    return used !== null;
+  }
+
   const ports = (useTyping: boolean): Ports => ({
     say: async (text) => {
       setCaption(text);
-      if (!(await speak(text, () => (lastWord.current = performance.now())))) {
+      if (!(await sayAloud(text))) {
         setCaptions(true); // otherwise there would be no way to get the question
         setNotice("This browser can't play the voice, so captions are on.");
       }
@@ -102,7 +132,9 @@ export default function Interview({ id, initial, mock }: { id: string; initial: 
     setLive(true);
     setNotice("");
     setPhase("speaking");
-    const opening = speak("Let's begin."); // inside the tap, which is what lets phones play audio
+    speaker.current ??= new Speaker();
+    speaker.current.unlock(); // inside the tap, which is what lets phones play audio
+    const opening = sayAloud(LINES.opening);
     mic.current ??= micSupported() ? new Mic() : null;
     const allowed = mic.current ? await mic.current.unlock() : false;
     setTyping(!allowed);
@@ -155,7 +187,7 @@ export default function Interview({ id, initial, mock }: { id: string; initial: 
       <div ref={stage} className="stage" data-state={state}>
         <Avatar />
         <Identity />
-        {live ? <Waveform phase={phase} mic={level} lastWord={lastWord} /> : <div className="wave" />}
+        {live ? <Waveform phase={phase} mic={level} lastWord={lastWord} voice={speaker} /> : <div className="wave" />}
         <p key={state} className="state" role="status">{live ? LABELS[phase] : started ? "Paused" : ""}</p>
         {captions && caption && live && <p key={caption} className="caption">{caption}</p>}
         {notice && <p className="notice" role="alert">{notice}</p>}
@@ -190,12 +222,19 @@ export default function Interview({ id, initial, mock }: { id: string; initial: 
         {tools && (
           <details className="tools">
             <summary>Tools</summary>
-            <label>
-              Pretend my next words were
-              <select onChange={(e) => (pretend.current = e.target.value)}>
-                {PRETEND.map((p) => <option key={p}>{p}</option>)}
-              </select>
+            <p>Voice: {voiceUsed || "nothing spoken yet"}</p>
+            <label className="check">
+              <input type="checkbox" onChange={(e) => (forceBrowser.current = e.target.checked)} />
+              Use the browser voice (to check the fallback)
             </label>
+            {mock && (
+              <label>
+                Pretend my next words were
+                <select onChange={(e) => (pretend.current = e.target.value)}>
+                  {PRETEND.map((p) => <option key={p}>{p}</option>)}
+                </select>
+              </label>
+            )}
             {recording && (
               <>
                 <p>Your last recording ({recording.note}):</p>

@@ -1,16 +1,19 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
+import type { Speaker } from "@/app/audio";
 import type { Phase } from "@/lib/call";
 
 const BARS = 11;
 const STEP_MS = 80;
 
 /**
- * Listening follows the real mic. The browser never hands over the audio of its own voice, so while
- * speaking the bars follow the word boundaries it reports, or a talking rhythm if it reports none.
+ * Listening follows the real mic and speaking follows Azure's audio. A browser's own voice can't be
+ * measured, so then the bars follow its word boundaries, or a talking rhythm if it reports none.
  */
-export default function Waveform({ phase, mic, lastWord }: { phase: Phase | "idle"; mic: RefObject<number>; lastWord: RefObject<number> }) {
+type Props = { phase: Phase | "idle"; mic: RefObject<number>; lastWord: RefObject<number>; voice: RefObject<Speaker | null> };
+
+export default function Waveform({ phase, mic, lastWord, voice }: Props) {
   const bars = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -22,7 +25,8 @@ export default function Waveform({ phase, mic, lastWord }: { phase: Phase | "idl
       let level = 0;
       if (phase === "listening") level = mic.current;
       if (phase === "speaking") {
-        level = sinceWord < 700 ? Math.max(0.15, 0.9 - sinceWord / 600) : 0.35 + 0.3 * Math.abs(Math.sin(tick * 1.7) * Math.sin(tick * 0.6));
+        const rhythm = 0.35 + 0.3 * Math.abs(Math.sin(tick * 1.7) * Math.sin(tick * 0.6));
+        level = voice.current?.level() ?? (sinceWord < 700 ? Math.max(0.15, 0.9 - sinceWord / 600) : rhythm);
       }
       history.unshift(level);
       history.length = BARS;
@@ -32,7 +36,7 @@ export default function Waveform({ phase, mic, lastWord }: { phase: Phase | "idl
       });
     }, STEP_MS);
     return () => clearInterval(timer);
-  }, [phase, mic, lastWord]);
+  }, [phase, mic, lastWord, voice]);
 
   return (
     <div ref={bars} className="wave" aria-hidden="true">
