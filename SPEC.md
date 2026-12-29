@@ -18,18 +18,33 @@ A candidate uploads a resume, does a 20-minute text interview about it, and gets
 **Finished** means the interview reached its end: 12 questions, the 20-minute timer, or no topics left. Ending early does not count.
 
 ## 2. Scope
-**In:** PDF resume, text answers, adaptive difficulty, follow-ups, final report, delete my data.
+**In:** PDF resume, text answers, adaptive difficulty, follow-ups, final report, delete my data, bookable time slots with a waitlist, optional retention consent.
 **Out:** voice, video, DSA coding, system design rounds, payments, RAG, fine-tuning, company-specific modes.
 
 ## 3. User flow
-1. Landing page: what it does, consent checkbox for resume processing. The consent text says redacted resume text and answers are processed by Groq in the US, and that users must be 18 or older.
-2. Upload PDF (max 2 MB, 4 pages) and choose level: Student, SDE1, SDE2.
-3. Review screen: extracted skills and projects. User can edit or remove items.
-4. Interview: one question at a time, 20-minute timer or 12 questions, whichever comes first. Buttons: Skip, I don't know, End interview.
-5. Report page.
-6. "Delete my data" removes the resume text, answers and report.
+1. Landing page: what it does, and the day's free and booked slots.
+2. Book a slot. No account: the booking gives a private link. If the day is full, join its waitlist.
+3. At the slot, open the link and give consent (two separate checkboxes, both unchecked):
+   - **Required:** processing of the resume. The text says redacted resume text and answers are processed by Groq in the US, and that users must be 18 or older.
+   - **Optional:** retention of anonymised answers and scores (section 10.2). Declining changes nothing else.
+4. Upload PDF (max 2 MB, 4 pages) and choose level: Student, SDE1, SDE2.
+5. Review screen: extracted skills and projects. User can edit or remove items.
+6. Interview: one question at a time, 20-minute timer or 12 questions, whichever comes first. Buttons: Skip, I don't know, End interview.
+7. Report page. If retention was accepted, it shows a withdrawal code.
+8. "Delete my data" removes the resume text, answers and report, including any retained copy.
 
 No scores are shown during the interview.
+
+## 3.1 Booking
+- **3 interviews per day for the whole app**, in separate slots that don't overlap.
+- A slot is 45 minutes (upload, review, interview, report).
+- Env: `SLOT_TIMES` (default `10:00,15:00,20:00`), `SLOT_TIMEZONE` (default `Asia/Kolkata`). Pages show times in the viewer's local time.
+- An interview can only be started with a booking, during its slot.
+- One active booking per IP.
+- A booking not started 10 minutes into its slot is released.
+- Users can cancel from their private link.
+- **Waitlist:** per day, first come first served. A cancelled slot goes to the first person waiting, who sees it on their private link. No email or other contact details are collected.
+- Booking can be switched off by env for local dev.
 
 ## 4. Stack
 - Next.js (App Router) + TypeScript, one app for UI and API
@@ -57,7 +72,7 @@ No scores are shown during the interview.
 - Data: Groq may not train on inputs or outputs without permission. Inference data isn't retained by default, but may be logged up to 30 days for reliability or abuse checks. Stored data is in the US. **Turn on Zero Data Retention** in Data Controls.
 - Sources: console.groq.com/docs (`models`, `rate-limits`, `structured-outputs`, `your-data`, `legal/services-agreement`), groq.com/privacy-policy
 
-**Capacity (estimate):** an interview is about 26 requests and 60K tokens, so the whole app can serve about 5 interviews a day.
+**Capacity (estimate):** an interview is about 26 requests and 60K tokens. The app books 3 a day (about 180K tokens). Almost all of it goes to `MODEL_SMART`, against that model's 200K daily limit, so there is little room for retries or eval runs. Measure real usage in milestone 2.
 
 ## 5. Resume parsing
 Extract text from the PDF, redact email, phone, links and address **before** any LLM call (drop the whole header above the first section, then pattern-match the rest), then return:
@@ -129,7 +144,7 @@ Input: a compact summary of all turns (topic, score, covered, missed), not full 
 - Short `retry-after`: wait and retry, showing a "busy, retrying" state.
 - Long wait or daily limit reached: keep the session and tell the user when to come back.
 - Waiting time does not count against the 20-minute timer.
-- Don't start a new interview if the remaining daily quota can't cover it.
+- Don't start a booked interview if the remaining daily quota can't cover it. Offer another slot.
 
 ## 9. Report
 - Overall score and score per topic
@@ -140,33 +155,43 @@ Input: a compact summary of all turns (topic, score, covered, missed), not full 
 - Resources **only** from `data/resources.json` (`skill, level, title, url`). If none matches, show what to search for. Never generate URLs. I will fill this file.
 
 ## 10. Data model
-- `Session(id, level, profileJson, plan, status, createdAt, expiresAt)`
+- `Session(id, bookingId, level, profileJson, plan, status, retainConsent, createdAt, expiresAt)`
 - `Turn(id, sessionId, topic, difficulty, question, expectedPoints, answer, score, feedbackJson, createdAt)`
 - `Report(sessionId, json, createdAt)`
 - `LlmLog(sessionId?, purpose, model, inputTokens, outputTokens, latencyMs)` (no content)
-- `IpUsage(ipHash, day, count)`: salted hash of the IP, never the IP
+- `Booking(id, tokenHash, day, slotStart?, status, ipHash?, createdAt)`: status covers booked, waitlisted, used, cancelled, released, blocked. `ipHash` is a salted hash, never the IP, and is cleared once the day passes.
+- `Retained(id, withdrawCodeHash, level, turnsJson, createdAt)`: no link to the session
 - `DailyStats(day, started, finished)`: anonymous counts for the completion rate
 
-"Delete my data" and auto-delete keep the `LlmLog` token counts but remove their link to the session.
+### 10.1 Deletion
+Anonymous sessions with unguessable IDs. Auto-delete after 7 days. "Delete my data" and auto-delete keep the `LlmLog` token counts but remove their link to the session.
 
-Anonymous sessions with unguessable IDs. Auto-delete after 7 days.
+### 10.2 Retention consent
+- **Without consent**, nothing from the session survives the 7 days except token and daily counts.
+- **With consent**, at auto-deletion the app copies to `Retained`: level, and for each turn the question, expected points, difficulty, answer and score. Never the resume, profile, report or IP.
+- Questions are kept because an answer and score mean nothing without them.
+- Anonymising: redact contacts, and replace project, company and personal names with placeholders. This is best effort, so I check each record by hand before using it.
+- **Withdrawal:** before day 7, from the private link. After that, with the withdrawal code on a withdraw page. Either removes the data. A lost code can't be recovered, and the consent text says so.
+- Retained data is kept until withdrawn.
 
 ## 11. Limits and quality
-- Rate limit: 2 interviews per IP per day; daily global request and token caps from env (replaces the spend cap)
+- 3 booked interviews per day for the whole app (section 3.1); daily global request and token caps from env (replaces the spend cap)
 - Answer limit: 2,000 characters
 - Next question in under 8 seconds on the deployed app (excluding rate-limit waits), with a loading state
 - Works well on mobile
 - Refreshing the page resumes the session
-- `npm run eval -- --model <name>`: runs the scorer on `evals/answers.jsonl` (my hand-scored set), paced to the rate limits
+- `npm run eval -- --model <name>`: runs the scorer on `evals/answers.jsonl` (my hand-scored set)
+- Run on local Ollama by default. Use Groq only for models my computer can't run, and to confirm the final deployed choice.
+- **Never use Groq quota during booked slots.** Before a Groq run, the script checks the deployed bookings and refuses if any slot is booked in the last or next 24 hours, or if it can't check. It then blocks free slots for the next 24 hours, so later bookings get a full quota. Groq runs are paced to the rate limits.
 - It prints within-1 agreement, exact agreement and a score-by-score table
-- Run it on every candidate model before choosing one. The deployed choice is measured on Groq.
+- Run it on every candidate model before choosing one. The deployed choice is measured on Groq, because local results can differ.
 - Include plenty of 1s and 5s among the 30, and keep some answers out of prompt tuning
 
 ## 12. Milestones
-1. Setup, database, upload, redaction, parsing, review screen
+1. Setup, database, consent, upload, redaction, parsing, review screen
 2. Engine with tests, interview loop, scoring, 429 handling
 3. Report and resources
-4. Evals on each candidate model, limits, delete and auto-delete, token logging
+4. Evals on each candidate model, booking and waitlist, limits, delete and auto-delete, retention and withdrawal, token logging
 5. Deploy to Vercel with Groq, README with architecture diagram and measured results
 
 **Done when:** a new user can go from upload to report on a phone without help, tests pass, and the eval target in section 1 is met.
